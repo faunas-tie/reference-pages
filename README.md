@@ -5,6 +5,7 @@ Simple reference pages, easy to view on a phone. Each page has its own folder.
 ## Pages
 
 - [Skincare routine](https://faunas-tie.github.io/reference-pages/skincare/)
+- [Bangkok places map](https://faunas-tie.github.io/reference-pages/bangkok/)
 
 ## Rules
 
