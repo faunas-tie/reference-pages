@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chiang Mai Places Map</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Condensed:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600&family=Noto+Sans+Thai:wght@400&display=swap" rel="stylesheet">
+<style>
+/* Layout: sticky schematic map on top (phone) / left (laptop); area list or place list beside it. */
+:root{
+  --paper:#f3f2ee; --card:#ffffff; --ink:#1d2430; --muted:#667080; --line:#dcdad3;
+  --water:#9cc3d6; --water-ink:#4f8aa5; --park:#d9e6cf; --land:#ebe9e2;
+  --accent:#d98a00; --accent-soft:#f6dfb0; --accent-ink:#8a5600;
+  --must:#b5322b; --want:#c46f00; --maybe:#7a8494; --ok:#3d7f4a;
+  --display:"IBM Plex Sans Condensed","Arial Narrow",system-ui,sans-serif;
+  --body:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --thai:"Noto Sans Thai",var(--body);
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --paper:#15181d; --card:#1d2128; --ink:#e7e9ee; --muted:#9aa3b2; --line:#2f343d;
+  --water:#2c5266; --water-ink:#7fb3cc; --park:#22352a; --land:#1a1e24;
+  --accent:#f0a830; --accent-soft:#4a3a1a; --accent-ink:#f5c46b;
+  --must:#e0645b; --want:#f0a830; --maybe:#8f98a8; --ok:#6cbf7c; color-scheme:dark;}}
+:root[data-theme="dark"]{
+  --paper:#15181d; --card:#1d2128; --ink:#e7e9ee; --muted:#9aa3b2; --line:#2f343d;
+  --water:#2c5266; --water-ink:#7fb3cc; --park:#22352a; --land:#1a1e24;
+  --accent:#f0a830; --accent-soft:#4a3a1a; --accent-ink:#f5c46b;
+  --must:#e0645b; --want:#f0a830; --maybe:#8f98a8; --ok:#6cbf7c; color-scheme:dark;}
+
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:var(--paper);color:var(--ink);font:15px/1.45 var(--body);-webkit-text-size-adjust:100%}
+a{color:inherit}
+button{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+.app{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(340px,440px);height:100%}
+.mapcol{position:relative;display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--line)}
+.panel{overflow-y:auto;min-height:0;padding:16px 18px 40px}
+/* Phone: the map fills the screen; the list is a bottom sheet (peek / half / full). */
+.sheethead{display:none}
+@media (max-width:820px){
+  :root{--peek:calc(66px + env(safe-area-inset-bottom))}
+  .app{display:block;height:100%}
+  .mapcol{position:fixed;inset:0;border:0;padding-bottom:var(--peek)}
+  .panel{position:fixed;left:0;right:0;bottom:0;z-index:10;height:var(--peek);background:var(--paper);border-top:1px solid var(--line);
+    border-radius:16px 16px 0 0;box-shadow:0 -6px 24px rgba(0,0,0,.14);padding:0 16px calc(28px + env(safe-area-inset-bottom));
+    overflow-y:auto;overscroll-behavior:contain;transition:height .25s ease}
+  .panel.dragging{transition:none}
+  .panel[data-state="peek"]{overflow:hidden}
+  .panel[data-state="half"]{height:50%}
+  .panel[data-state="full"]{height:calc(100% - 56px)}
+  .sheethead{display:flex;flex-direction:column;align-items:stretch;position:sticky;top:0;z-index:2;background:var(--paper);
+    margin:0 -16px 8px;padding:6px 16px 10px;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
+  .sheethead .grab{width:38px;height:5px;border-radius:3px;background:var(--line);align-self:center;margin-bottom:8px}
+  .sheethead .row{display:flex;align-items:baseline;gap:8px}
+  .sheethead b{font:600 17px/1.2 var(--display);flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .sheethead span{font-size:12.5px;color:var(--muted);white-space:nowrap}
+  .panel.hassel .tools,.panel.hassel .ahead h2{display:none}
+}
+
+.maphead{display:flex;align-items:center;gap:10px;padding:10px 14px 0}
+.maphead h1{font:600 18px/1.1 var(--display);letter-spacing:.01em;margin:0;flex:1;text-wrap:balance}
+.maphead h1 small{display:block;font:400 12px var(--body);color:var(--muted);letter-spacing:0;margin-top:2px}
+.iconbtn{border:1px solid var(--line);background:var(--card);border-radius:8px;padding:6px 10px;font-size:13px;cursor:pointer;white-space:nowrap}
+.iconbtn:hover{border-color:var(--muted)}
+.svgwrap{flex:1;min-height:0;position:relative}
+svg.map{width:100%;height:100%;display:block;touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab}
+svg.map.panning{cursor:grabbing}
+.zoomctl{position:absolute;right:12px;bottom:10px;display:flex;flex-direction:column;gap:6px}
+.zoomctl button{width:38px;height:38px;border-radius:10px;border:1px solid var(--line);background:var(--card);font-size:20px;line-height:1;cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.offmap{display:flex;gap:6px;overflow-x:auto;padding:4px 14px 10px;scrollbar-width:none}
+.offmap::-webkit-scrollbar{display:none}
+.chip{flex:none;border:1px solid var(--line);background:var(--card);border-radius:999px;padding:4px 10px;font-size:12.5px;cursor:pointer;white-space:nowrap}
+.chip b{font-weight:600;margin-left:4px;font-variant-numeric:tabular-nums}
+.chip.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.chip.new{border-style:dashed}
+
+/* map marks */
+.land{fill:var(--land)}
+.river{fill:none;stroke:var(--water);stroke-linecap:round;stroke-linejoin:round}
+.rlabel{fill:var(--water-ink);font:italic 500 11px var(--body);letter-spacing:.08em}
+.park{fill:var(--park)}
+.lmk{fill:var(--muted);font:500 10px var(--body);opacity:.85}
+.tline{fill:none;stroke-width:2.2;stroke-linejoin:round;stroke-linecap:round;opacity:.45}
+.stn{stroke:var(--paper);stroke-width:1.2}
+.stn.key{stroke-width:1.6}
+.stn.boat{opacity:.8}
+.slabel{font:500 10.5px var(--body);fill:var(--ink);paint-order:stroke;stroke:var(--paper);stroke-width:3px;opacity:0;transition:opacity .2s;pointer-events:none}
+.map.zoomed .slabel.key,.slabel.show{opacity:1}
+.area{cursor:pointer;outline:none}
+.area:focus-visible circle.blob{stroke-width:3.5;stroke-opacity:1}
+.area circle.blob{fill:var(--accent);fill-opacity:.16;stroke:var(--accent);stroke-width:1.5;stroke-opacity:.55;transition:fill-opacity .15s}
+.area:hover circle.blob{fill-opacity:.28}
+.area.sel circle.blob{fill-opacity:.42;stroke-opacity:1;stroke-width:2.5}
+.area.dim{opacity:.4}
+.area.zero circle.blob{fill:var(--muted);stroke:var(--muted);fill-opacity:.08}
+.alabel{font:600 12.5px var(--display);fill:var(--ink);paint-order:stroke;stroke:var(--paper);stroke-width:3.5px;pointer-events:none}
+.acount{font:600 11px var(--body);fill:var(--accent-ink);pointer-events:none;font-variant-numeric:tabular-nums}
+.area.sel .alabel{font-size:14px}
+.legend{position:absolute;left:12px;bottom:6px;display:flex;gap:10px;font-size:11px;color:var(--muted);pointer-events:none;flex-wrap:wrap}
+.legend span{display:inline-flex;align-items:center;gap:4px}
+.legend i{display:inline-block;width:14px;height:3px;border-radius:2px}
+
+/* panel */
+.tools{display:flex;flex-direction:column;gap:8px;margin-bottom:14px}
+.search{width:100%;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);font:inherit;color:var(--ink)}
+.cats{display:flex;gap:6px;flex-wrap:wrap}
+.cats .chip{font-size:12px;padding:3px 9px}
+.toggle{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--muted)}
+.ahead h2{font:600 22px/1.15 var(--display);margin:0 0 4px;text-wrap:balance}
+.ahead p{margin:0 0 8px;color:var(--muted);max-width:60ch}
+.stations{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 4px}
+.st{display:inline-flex;align-items:center;gap:5px;font-size:12px;border:1px solid var(--line);border-radius:6px;padding:2px 7px;background:var(--card)}
+.st i{width:8px;height:8px;border-radius:50%}
+.back{border:0;background:none;color:var(--accent-ink);padding:0;margin-bottom:8px;cursor:pointer;font-size:13px;font-weight:500}
+h3{font:600 12px var(--body);text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:18px 0 6px;display:flex;justify-content:space-between}
+.list{display:flex;flex-direction:column;gap:6px}
+.item{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:9px 11px;display:grid;grid-template-columns:1fr auto;gap:2px 10px}
+.item.skipped{opacity:.55}
+.item .nm{font-weight:600;line-height:1.3}
+.item .nm .th{font:400 12px var(--thai);color:var(--muted);margin-left:4px}
+.item .go{grid-row:1/span 2;grid-column:2;align-self:start;text-decoration:none;font-size:12px;font-weight:600;color:var(--accent-ink);border:1px solid var(--accent-soft);background:color-mix(in srgb,var(--accent-soft) 45%,transparent);border-radius:8px;padding:6px 9px;white-space:nowrap}
+.item .go:hover{border-color:var(--accent)}
+.meta{display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:12px;color:var(--muted)}
+.tag{font-size:11px;font-weight:600;border-radius:5px;padding:0 6px;line-height:18px;border:1px solid currentColor}
+.tag.must{color:var(--must)} .tag.want{color:var(--want)} .tag.maybe{color:var(--maybe)}
+.tag.planned{color:var(--ok)} .tag.skipped,.tag.check{color:var(--maybe)} .tag.done{color:var(--ok)} .tag.todo{color:var(--want)}
+.desc{grid-column:1/-1;font-size:13.5px;color:var(--ink);opacity:.86;margin-top:2px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;cursor:pointer}
+.desc.open{display:block}
+.addr{grid-column:1/-1;font-size:12px;color:var(--muted)}
+.arealink{border:0;background:none;padding:0;color:var(--accent-ink);font-size:12px;cursor:pointer;font-weight:500}
+.arow{display:grid;grid-template-columns:1fr auto;gap:2px 10px;padding:10px 12px;background:var(--card);border:1px solid var(--line);border-radius:10px;cursor:pointer;text-align:left;width:100%}
+.arow:hover{border-color:var(--accent)}
+.arow b{font:600 15px var(--display)}
+.arow .n{font-variant-numeric:tabular-nums;font-weight:600;color:var(--accent-ink)}
+.arow .s{grid-column:1/-1;font-size:12.5px;color:var(--muted)}
+.empty{color:var(--muted);font-size:13.5px;padding:8px 0}
+footer{margin-top:28px;font-size:11.5px;color:var(--muted)}
+@media (max-width:820px){
+  .legend{display:none}
+  .cats{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 -16px;padding:0 16px}
+  .cats::-webkit-scrollbar{display:none}
+}
+.alabel.hid,.slabel.hid{visibility:hidden}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="mapcol">
+    <div class="maphead">
+      <h1 id="ttl">Bangkok places<small id="sub"></small></h1>
+      <button class="iconbtn" id="reset" type="button">Reset map</button>
+    </div>
+    <div class="svgwrap">
+      <svg class="map" id="map" role="img" aria-label="Schematic map of central Bangkok with the Chao Phraya river, rail lines and trip areas"></svg>
+      <div class="legend" id="legend"></div>
+      <div class="zoomctl"><button type="button" id="zin" aria-label="Zoom in">+</button><button type="button" id="zout" aria-label="Zoom out">&minus;</button></div>
+    </div>
+    <div class="offmap" id="offmap"></div>
+  </div>
+  <main class="panel" id="panel" data-state="peek">
+    <div class="sheethead" id="sheethead" role="button" tabindex="0" aria-label="Show or hide the list"><div class="grab"></div><div class="row"><b id="sheettitle"></b><span id="sheetsub"></span></div></div>
+    <div id="panelbody"></div>
+  </main>
+</div>
+<script>
+const DATA = {"layer":{"bounds":{"north":18.812,"south":18.762,"west":98.938,"east":99.026},"riverWidth":9,"areas":{"cnx-old-city":{"label":"Old City (inside the moat)","short":"Old City","lab":"n","lat":18.7888,"lng":98.9872,"stations":["tha-phae-gate","chiang-mai-gate","suan-dok-gate","chang-phueak-gate"],"blurb":"Inside the moat: Wat Phra Singh, Wat Chedi Luang and Wat Chiang Man, the Sunday Walking Street on Ratchadamnoen, North Gate cafes and the Chiang Mai Gate market - all on foot."},"cnx-old-city-south":{"label":"Wua Lai (south of the moat)","short":"Wua Lai","lab":"s","lat":18.7783,"lng":98.9853,"stations":["chiang-mai-gate","suan-prung-gate"],"blurb":"Just south of Chiang Mai Gate: the silversmiths' street and the silver temple; the Saturday walking street runs here."},"cnx-tha-phae":{"label":"Tha Phae & Night Bazaar","short":"Tha Phae","lab":"s","lat":18.7866,"lng":98.9984,"stations":["tha-phae-gate"],"blurb":"East of Tha Phae Gate towards the river: Tha Phae Rd shophouses and coffee, and the Night Bazaar strip along Chang Khlan."},"cnx-riverside":{"label":"Warorot & the Ping riverside","short":"Warorot","lab":"e","lat":18.7912,"lng":99.0035,"stations":[],"blurb":"Along the Ping: Warorot (Kad Luang) and the Ton Lam Yai flower market on the west bank; Charoenrat Rd, Wat Ket and San Pa Koi across the bridges. Markets are best before 09:00."},"cnx-nimman":{"label":"Nimman","short":"Nimman","lab":"n","lat":18.7985,"lng":98.968,"stations":[],"blurb":"Nimmanhaemin: the cafe-and-boutique grid west of the Old City - local labels, One Nimman, Maya. About 10-15 min by Grab from the Old City."},"cnx-suthep":{"label":"Suthep (Wat Umong & Baan Kang Wat)","short":"Suthep","lab":"s","lat":18.7802,"lng":98.9502,"stations":[],"blurb":"Under Doi Suthep near CMU: Wat Umong's forest tunnels and the Baan Kang Wat artist village are on the same soi - go together."},"cnx-north":{"label":"Jing Jai & the north-east","short":"Jing Jai","lab":"w","lat":18.8062,"lng":98.9953,"stations":["arcade"],"blurb":"North-east of the Old City, ~10 min by Grab: the Jing Jai Market complex (its farmers' and craft market is on weekend mornings), near the Arcade bus terminal."},"cnx-out-of-town":{"label":"Out of town","offmap":true,"blurb":"Driver-day and longer-Grab places: Wat Phra That Doi Suthep up the mountain, Mae Kampong tea village, Bo Sang and San Kamphaeng crafts, weekend markets, and garden cafes in Mae Hia and Hang Dong."},"chiang-mai":{"label":"Chiang Mai - no area yet","offmap":true,"blurb":"Places tagged just 'chiang-mai' in the repo - give them an area."},"_admin":{"label":"Trip admin","offmap":true,"blurb":"To-dos with no fixed place."}},"stations":{"tha-phae-gate":{"name":"Tha Phae Gate","lat":18.7877,"lng":98.9935,"line":"gate"},"chiang-mai-gate":{"name":"Chiang Mai Gate","lat":18.7813,"lng":98.9877,"line":"gate"},"suan-dok-gate":{"name":"Suan Dok Gate","lat":18.7884,"lng":98.9806,"line":"gate"},"chang-phueak-gate":{"name":"Chang Phueak Gate","lat":18.7958,"lng":98.9866,"line":"gate"},"suan-prung-gate":{"name":"Suan Prung Gate","lat":18.7813,"lng":98.9834,"line":"gate"},"cnx-station":{"name":"Chiang Mai station","lat":18.7847,"lng":99.0172,"line":"rail","label":true},"arcade":{"name":"Arcade bus terminal","lat":18.8048,"lng":99.0157,"line":"bus","label":true},"cnx-airport":{"name":"Airport (CNX)","lat":18.7685,"lng":98.9645,"line":"air","label":true}},"stationKinds":{"gate":{"name":"Old City gate","color":"#9a6b3f"},"rail":{"name":"Railway","color":"#b23a3a"},"bus":{"name":"Bus terminal","color":"#4c9a2a"},"air":{"name":"Airport","color":"#667080"}},"lines":{},"river":[[18.88,98.991],[18.85,98.996],[18.835,98.999],[18.82,99.0025],[18.808,99.0055],[18.799,99.0048],[18.792,99.0026],[18.786,99.0017],[18.779,99.0016],[18.771,99.0003],[18.762,98.9972],[18.75,98.994],[18.73,98.989],[18.7,98.982]],"water":[{"pts":[[18.7958,98.9806],[18.7958,98.9937],[18.7813,98.9937],[18.7813,98.9806]],"closed":true,"width":4}],"landmarks":[{"name":"Chiang Mai University","lat":18.8035,"lng":98.9535,"kind":"label"},{"name":"← Doi Suthep","lat":18.7955,"lng":98.9485,"kind":"label"},{"name":"Mae Ping","lat":18.806,"lng":99.0088,"kind":"river-label","rot":-75}]},"places":[{"name":"Wat Sri Suphan (Silver Temple)","th":"วัดศรีสุพรรณ","url":"https://maps.app.goo.gl/98687arSABn22WBv6","cat":"temple","area":"cnx-old-city-south","leg":"chiang-mai","pri":"maybe","group":"","status":"","desc":"The silver-clad ubosot on Wua Lai's silversmith street, just south of the Old City (women can't enter the ubosot itself). A short visit; Wua Lai's walking street is on Saturdays.","addr":""},{"name":"Baan Kang Wat","th":"บ้านข้างวัด","url":"https://maps.app.goo.gl/YjUCmevo74uLaw4H8","cat":"shop","area":"cnx-suthep","leg":"chiang-mai","pri":"want","group":"","status":"","desc":"Artist village of handcraft studios, cafes and small shops next to Wat Umong. Best at the 10:00 opening - busy by early afternoon. Closed Mondays.","addr":""},{"name":"One Nimman","th":"วัน นิมมาน","url":"https://maps.app.goo.gl/egC1sDen9dkQSFE46","cat":"shop","area":"cnx-nimman","leg":"chiang-mai","pri":"","group":"","status":"","desc":"Open-air shopping centre at the top of Nimman.","addr":""},{"name":"Roast8ry Coffee Lab","th":"โรสเทอรี่ แล็บ","url":"https://maps.app.goo.gl/nh8FYTc2qPY447ev9","cat":"cafe","area":"cnx-nimman","leg":"chiang-mai","pri":"","group":"","status":"","desc":"Specialty roaster and coffee bar in Nimman.","addr":""},{"name":"The Baristro Asian Style","th":"","url":"https://maps.app.goo.gl/zaKR2AJhj32qN9Q39","cat":"cafe","area":"cnx-suthep","leg":"chiang-mai","pri":"","group":"","status":"","desc":"Cafe on Suthep Rd near Wat Umong.","addr":""},{"name":"koop coffee","th":"","url":"https://maps.app.goo.gl/JKXHh3kRyxTYMwPC7","cat":"cafe","area":"cnx-nimman","leg":"chiang-mai","pri":"","group":"","status":"","desc":"Coffee shop one street east of Nimman (Siri Mangkalajarn).","addr":""},{"name":"North Gate Spirit","th":"","url":"https://maps.app.goo.gl/cwPAk4PBB8e5FVn4A","cat":"cafe","area":"cnx-old-city","leg":"chiang-mai","pri":"","group":"","status":"","desc":"Cafe-bar from the North Gate Jazz Co-op founder, with house shochu; daytime hours.","addr":""},{"name":"Versailles de Flore","th":"","url":"https://maps.app.goo.gl/2K39ocKWGDwu6q3u5","cat":"cafe","area":"cnx-old-city","leg":"chiang-mai","pri":"","group":"","status":"","desc":"Versailles-themed cafe near the North Gate; photo-led.","addr":""},{"name":"GRAPH Thapae","th":"","url":"https://maps.app.goo.gl/Ur2TGcPZwQB6T6xu5","cat":"cafe","area":"cnx-tha-phae","leg":"chiang-mai","pri":"","group":"","status":"","desc":"Well-known local specialty roaster; Tha Phae branch.","addr":""},{"name":"Bart Coffee","th":"","url":"https://maps.app.goo.gl/2r4EJiEeANVcPRcv5","cat":"cafe","area":"cnx-old-city","leg":"chiang-mai","pri":"","group":"","status":"","desc":"Cafe in the north-east Old City, near Somphet Market.","addr":""},{"name":"Tih","th":"","url":"https://maps.app.goo.gl/nLndHZpTYb4d5ttx9","cat":"cafe","area":"cnx-tha-phae","leg":"chiang-mai","pri":"","group":"","status":"","desc":"Coffee shop on Chang Moi Rd, just outside the east moat.","addr":""},{"name":"MARS.cnx","th":"","url":"https://maps.app.goo.gl/o4y7hcxMKoz4Ls4u7","cat":"cafe","area":"cnx-old-city","leg":"chiang-mai","pri":"","group":"","status":"","desc":"Mars-themed photo cafe by the west moat, near Suan Dok Gate.","addr":""},{"name":"Mandala Cocoa","th":"","url":"https://maps.google.com?q=Mandala%20cocoa,%20San%20Pa%20Koi%20Rd,%20Chang%20Moi%20Sub-district,%20Mueang%20Chiang%20Mai%20District,%20Chiang%20Mai%2050000,%20Thailand&ftid=0x30da3b006c965169:0x2cf5155525b10cbb","cat":"cafe","area":"cnx-riverside","leg":"chiang-mai","pri":"","group":"","status":"","desc":"Cafe on San Pa Koi Rd, east of the river.","addr":""},{"name":"Chom Cafe and Restaurant","th":"ชมคาเฟ่","url":"https://maps.app.goo.gl/XmUVDA7Jw5mySxva7","cat":"cafe","area":"cnx-out-of-town","leg":"chiang-mai","pri":"","group":"","status":"","desc":"Misty rainforest-garden cafe and restaurant in Mae Hia, ~15-20 min by car.","addr":""},{"name":"Carp Cafe","th":"คาร์พ คาเฟ่","url":"https://maps.app.goo.gl/qVFCDuMFMDUVw9RH6","cat":"cafe","area":"cnx-out-of-town","leg":"chiang-mai","pri":"","group":"","status":"","desc":"Koi-pond cafe with sunken seats among the fish, Hang Dong (~15-20 min south-west by car).","addr":""},{"name":"Artichet Antique","th":"","url":"https://maps.app.goo.gl/52B6iedf2v9sLm3a7","cat":"shop","area":"cnx-tha-phae","leg":"chiang-mai","pri":"","group":"","status":"","desc":"Antique furniture store between the east moat and Warorot.","addr":""},{"name":"Warorot Market (Kad Luang)","th":"ตลาดวโรรส (กาดหลวง)","url":"https://maps.app.goo.gl/A9m633F6H5tkaCkT6","cat":"market","area":"cnx-riverside","leg":"chiang-mai","pri":"want","group":"","status":"","desc":"The city's main local market by the Ping river; daily ~06:00-18:00, best before 09:00.","addr":""},{"name":"Ton Lam Yai Flower Market","th":"กาดดอกไม้เชียงใหม่","url":"https://maps.app.goo.gl/tSCmtUXdAMLg6Ctw7","cat":"market","area":"cnx-riverside","leg":"chiang-mai","pri":"want","group":"","status":"","desc":"Flower and produce market next to Warorot - do them together, early.","addr":""},{"name":"Yunnan Flea Market","th":"กาดนัดจีนยูนาน","url":"https://maps.google.com?q=Yunnan%20flea%20Market,%20%E0%B8%97%E0%B9%88%E0%B8%B2%E0%B9%81%E0%B8%9E%20%E0%B8%8B%E0%B8%AD%E0%B8%A2%201%20Chang%20Khlan%20Sub-district,%20Mueang%20Chiang%20Mai%20District,%20Chiang%20Mai%2050100,%20Thailand&ftid=0x30da3aa5fc214337:0xbc89d827d17442d0","cat":"market","area":"cnx-tha-phae","leg":"chiang-mai","pri":"","group":"","status":"","desc":"Flea market on Tha Phae Soi 1; check which days it runs.","addr":""},{"name":"Jing Jai Market","th":"จริงใจมาร์เก็ต","url":"https://maps.app.goo.gl/4NhMAhnduiWS2bjVA","cat":"market","area":"cnx-north","leg":"chiang-mai","pri":"","group":"","status":"","desc":"Market complex north-east of the Old City; the farmers' and craft market is on weekend mornings (from 06:30).","addr":""},{"name":"Chamchaa Market","th":"ตลาดฉำฉา","url":"https://maps.app.goo.gl/yYN7KLenx3S5iq4u7","cat":"market","area":"cnx-out-of-town","leg":"chiang-mai","pri":"","group":"","status":"","desc":"Craft market on the San Kamphaeng side; weekends only, ~09:00-14:00.","addr":""},{"name":"Coconut Market (Kad Ba Pao)","th":"กาดบะป๊าว","url":"https://maps.app.goo.gl/pJ89unnUMaozZEiu8","cat":"market","area":"cnx-out-of-town","leg":"chiang-mai","pri":"","group":"","status":"","desc":"Riverside morning market out of town; weekends only.","addr":""},{"name":"Porjai Express Hair Wash","th":"พอใจสระด่วน","url":"https://maps.app.goo.gl/kYq889JULej3Mfef6","cat":"beauty","area":"cnx-nimman","leg":"chiang-mai","pri":"","group":"","status":"","desc":"Quick hair wash and salon, Nimman Soi 9.","addr":""},{"name":"Sense Massage & Spa Nimman","th":"","url":"https://maps.app.goo.gl/tQngoarBZMaPJEPcA","cat":"beauty","area":"cnx-nimman","leg":"chiang-mai","pri":"","group":"","status":"","desc":"Massage spa on Siri Mangkalajarn, by Nimman.","addr":""},{"name":"Wat Phra That Doi Suthep","th":"วัดพระธาตุดอยสุเทพ","url":"https://maps.app.goo.gl/LV5ZmQSZX2YbHRx19","cat":"temple","area":"cnx-out-of-town","leg":"chiang-mai","pri":"","group":"","status":"","desc":"The hilltop temple overlooking the city, ~15 km west up Doi Suthep; ~30-40 min by car.","addr":""},{"name":"Sunday Walking Street (Ratchadamnoen Rd)","th":"ถนนคนเดินวันอาทิตย์","url":"","cat":"market","area":"cnx-old-city","leg":"chiang-mai","pri":"must","group":"","status":"","desc":"Sundays ~16:00-22:00, best after 17:00: ~1.1 km from Tha Phae Gate to Wat Phra Singh, with food in the temple courtyards. More touristy than Chiang Rai's Saturday market. Standouts: grilled squid with green chilli sauce and fresh mochi.","addr":""},{"name":"Wat Chedi Luang","th":"วัดเจดีย์หลวง","url":"","cat":"temple","area":"cnx-old-city","leg":"chiang-mai","pri":"want","group":"","status":"","desc":"Late-1300s chedi whose top fell in the 1545 earthquake; once home of the Emerald Buddha; also the city pillar shrine. Grand viharn 08:00-17:00; small entry fee.","addr":""},{"name":"Wat Phra Singh","th":"วัดพระสิงห์","url":"","cat":"temple","area":"cnx-old-city","leg":"chiang-mai","pri":"want","group":"","status":"","desc":"The Old City's most important temple, at the west end of Ratchadamnoen; go by day (the Sunday Walking Street passes it at night).","addr":""},{"name":"Khao Soi Khun Yai","th":"ข้าวซอยคุณยาย","url":"","cat":"food","area":"cnx-old-city","leg":"chiang-mai","pri":"want","group":"","status":"","desc":"Khao soi by the north Old City wall; lunchtime only (closed Sundays) and sells out.","addr":""},{"name":"Wat Umong","th":"วัดอุโมงค์","url":"","cat":"temple","area":"cnx-suthep","leg":"chiang-mai","pri":"want","group":"","status":"","desc":"Forest temple with tunnels, on the same soi as Baan Kang Wat.","addr":""},{"name":"Mae Kampong Village","th":"แม่กำปอง","url":"","cat":"experience","area":"cnx-out-of-town","leg":"chiang-mai","pri":"must","group":"","status":"","desc":"Tea village at ~1,300 m, ~50 km east (~1-1.5 h by car): temple by the stream, village lane, miang tea houses, a short waterfall walk and hillside cafes. Quiet on weekday mornings.","addr":""},{"name":"Kew Fin Viewpoint","th":"กิ่วฝิ่น","url":"","cat":"nature","area":"cnx-out-of-town","leg":"chiang-mai","pri":"maybe","group":"","status":"","desc":"Viewpoint ~3 km above Mae Kampong (1,517 m, Chae Son National Park) up a steep road; check the trail is open.","addr":""},{"name":"Bo Sang Umbrella Making Centre","th":"บ่อสร้าง","url":"","cat":"shop","area":"cnx-out-of-town","leg":"chiang-mai","pri":"want","group":"","status":"","desc":"Hand-made sa-paper umbrellas, painted to order; free to visit, daily ~08:30-17:00. Pairs with a Mae Kampong day.","addr":""},{"name":"Baan Celadon","th":"บ้านศิลาดล","url":"","cat":"shop","area":"cnx-out-of-town","leg":"chiang-mai","pri":"maybe","group":"","status":"","desc":"San Kamphaeng celadon studio and shop - Chiang Mai's celadon tradition.","addr":""},{"name":"Nails & Brows By Ying","th":"","url":"","cat":"beauty","area":"cnx-old-city","leg":"chiang-mai","pri":"want","group":"","status":"","desc":"Nail and brow salon in the Old City; bookable on GoWabi.","addr":""},{"name":"Heavenly Nails CNX","th":"","url":"","cat":"beauty","area":"cnx-tha-phae","leg":"chiang-mai","pri":"maybe","group":"","status":"","desc":"Nail salon just east of the moat near the Night Bazaar; closed Wednesdays.","addr":""},{"name":"ChiangmaiCotton","th":"","url":"","cat":"shop","area":"cnx-old-city","leg":"chiang-mai","pri":"want","group":"","status":"","desc":"Handwoven, naturally dyed cotton and linen clothing on Ratchadamnoen, made by tailor groups in Chiang Mai.","addr":""},{"name":"Supercut Chiang Mai","th":"","url":"","cat":"beauty","area":"cnx-old-city","leg":"chiang-mai","pri":"","group":"","status":"","desc":"Hair salon in Si Phum; daily 10:00-20:00.","addr":""},{"name":"Soma (massage)","th":"","url":"","cat":"beauty","area":"cnx-old-city","leg":"chiang-mai","pri":"","group":"","status":"","desc":"Thai massage with plenty of stretching - quite good.","addr":""},{"name":"Amazing Alleyway","th":"","url":"","cat":"food","area":"cnx-old-city","leg":"chiang-mai","pri":"","group":"","status":"","desc":"Smoothie bowls - tasty and refreshing.","addr":""},{"name":"Drink Rooftop Bar (ground floor)","th":"","url":"","cat":"bar","area":"cnx-old-city","leg":"chiang-mai","pri":"","group":"","status":"","desc":"On Ratchadamnoen; a tight live jazz band on Sunday nights.","addr":""},{"name":"Aliotte Store","th":"","url":"","cat":"shop","area":"cnx-old-city","leg":"chiang-mai","pri":"maybe","group":"","status":"","desc":"Clean, minimal basics, mostly women's with some men's; daily 08:30-19:00. Low on uniqueness.","addr":""},{"name":"Palit","th":"","url":"","cat":"shop","area":"cnx-nimman","leg":"chiang-mai","pri":"want","group":"","status":"","desc":"Chiang Mai label: traditional fabrics in contemporary cuts. Nimman Soi 5, daily 10:00-18:00.","addr":""},{"name":"Chiang Mai Gate Morning Market","th":"ตลาดประตูเชียงใหม่","url":"","cat":"market","area":"cnx-old-city","leg":"chiang-mai","pri":"","group":"","status":"","desc":"Morning market at Chiang Mai Gate, ~04:00-12:00, with food stalls again in the evening. A good breakfast stop.","addr":""},{"name":"Akha Ama Phrasingh","th":"","url":"","cat":"cafe","area":"cnx-old-city","leg":"chiang-mai","pri":"","group":"","status":"","desc":"Akha-farmer-owned specialty coffee; Phra Singh branch near Wat Phra Singh.","addr":""},{"name":"Wat Chiang Man","th":"วัดเชียงมั่น","url":"","cat":"temple","area":"cnx-old-city","leg":"chiang-mai","pri":"","group":"","status":"","desc":"Oldest temple in the city, founded with Chiang Mai itself (1296); elephant-buttressed chedi.","addr":""},{"name":"North Gate Jazz Co-op","th":"","url":"","cat":"bar","area":"cnx-old-city","leg":"chiang-mai","pri":"maybe","group":"","status":"","desc":"Live-jazz bar by Chang Phueak (North) Gate; jam nights spill onto the street.","addr":""},{"name":"Kalm Village","th":"","url":"","cat":"shop","area":"cnx-old-city","leg":"chiang-mai","pri":"","group":"","status":"","desc":"Craft and arts centre with shop and cafe; closed Wednesdays.","addr":""},{"name":"Rethub Factory","th":"","url":"https://maps.google.com?q=RETHUB%20FACTORY,%2098/7%20Phra%20Sing,%20Mueang%20Chiang%20Mai,%20Chiang%20Mai%2050200&ftid=0x30da3bbdaba80303:0x98c0fd193643ea33","cat":"shop","area":"cnx-old-city","leg":"chiang-mai","pri":"","group":"","status":"","desc":"Leather goods store in Phra Sing, Old City; opens 11:00.","addr":""},{"name":"DAWOOD Leather Craft Shop","th":"","url":"https://maps.google.com?q=DAWOOD%20Leather%20Craft%20Shop,%20131/3%20Moon%20Muang%20Rd,%20Si%20Phum,%20Chiang%20Mai%2050200&ftid=0x30da3aa0aefcf5b5:0x36febebee7932dfa","cat":"shop","area":"cnx-old-city","leg":"chiang-mai","pri":"","group":"","status":"","desc":"Leather goods, including made-to-order belts; Moon Muang Rd inside the east moat.","addr":""},{"name":"Adorn with Studio Naenna","th":"","url":"","cat":"shop","area":"cnx-nimman","leg":"chiang-mai","pri":"want","group":"","status":"","desc":"Studio Naenna's natural-dye handwoven textiles; Nimman Soi 1.","addr":""},{"name":"Kai Kata Lert Ros","th":"","url":"","cat":"food","area":"cnx-old-city","leg":"chiang-mai","pri":"","group":"","status":"","desc":"Old City breakfast spot: pan eggs (khai kata).","addr":""},{"name":"Saneha","th":"","url":"","cat":"food","area":"cnx-old-city","leg":"chiang-mai","pri":"","group":"","status":"","desc":"Breakfast spot on Prapokklao Rd.","addr":""},{"name":"Jok Somphet","th":"โจ๊กสมเพชร","url":"","cat":"food","area":"cnx-old-city","leg":"chiang-mai","pri":"","group":"","status":"","desc":"Rice porridge (jok) by Somphet Market at the north-east corner of the moat; breakfast.","addr":""}],"todos":[],"city":{"title":"Chiang Mai places","aria":"Schematic map of central Chiang Mai with the Old City moat, the Ping river, the gates and trip areas","search_hint":"Search places, e.g. coffee, khao soi, Nimman","lat0":18.79,"mobile_center":[18.788,98.9795],"mobile_width":760},"public":true,"built":"2026-11-30 02:21 UTC","commit":""};
+(function(){
+const L = DATA.layer, A = L.areas, ST = L.stations, B = L.bounds;
+const C = DATA.city || {lat0:13.74, mobile_center:[13.7385,100.5360], mobile_width:540};
+const COS = Math.cos(C.lat0*Math.PI/180);
+const KX = 1000/(B.east-B.west), KY = KX/COS;
+const W = 1000, H = Math.round((B.north-B.south)*KY);
+const px = (lat,lng)=>[(lng-B.west)*KX, (B.north-lat)*KY];
+const NS='http://www.w3.org/2000/svg';
+const svg = document.getElementById('map');
+const el=(t,a={},p)=>{const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);if(p)p.appendChild(e);return e};
+const h=(s)=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const LC = {mrt:'#1f5fbf',bts:'#4c9a2a',gold:'#b8902a',arl:'#b23a3a',boat:'#4f8aa5'};
+for(const k in L.lines) LC[k]=L.lines[k].color;
+for(const k in (L.stationKinds||{})) LC[k]=L.stationKinds[k].color;
+if(C.title){document.getElementById('ttl').firstChild.textContent=C.title;}
+if(C.aria) svg.setAttribute('aria-label',C.aria);
+
+// state
+let sel=null, q='', cat='', showSkipped=false;
+let vb=[0,0,W,H], vbTarget=null;
+const mob=()=>matchMedia('(max-width:820px)').matches;
+const panelEl=document.getElementById('panel');
+const fine = matchMedia('(hover:hover) and (pointer:fine)').matches;
+
+// ---- data views
+const keyStations = new Set(); Object.values(A).forEach(a=>(a.stations||[]).forEach(s=>keyStations.add(s)));
+function placeOK(p){
+  if(!showSkipped && p.status==='skipped') return false;
+  if(cat && p.cat!==cat) return false;
+  if(q){const s=(p.name+' '+p.th+' '+p.desc+' '+p.addr+' '+p.group+' '+p.cat).toLowerCase(); if(!s.includes(q)) return false;}
+  return true;
+}
+function todoOK(t){
+  if(t.status==='done' && !showSkipped) return false;
+  if(cat) return false;
+  if(q && !(t.task+' '+t.loc+' '+t.notes).toLowerCase().includes(q)) return false;
+  return true;
+}
+const placesIn = c => DATA.places.filter(p=>p.area===c && placeOK(p));
+const todosIn  = c => DATA.todos.filter(t=>t.areas.includes(c) && todoOK(t));
+const countIn  = c => placesIn(c).length + todosIn(c).length;
+
+// ---- map drawing
+svg.setAttribute('viewBox',vb.join(' '));
+el('rect',{x:-2000,y:-2000,width:W+4000,height:H+4000,class:'land'},svg);
+let F=1; const tlines=[];
+function scaled(parent,x,y,fn){const g0=el('g',{transform:`translate(${x} ${y})`},parent); const g=el('g',{class:'sc',transform:`scale(${F})`},g0); fn(g); return g0;}
+function declutter(){
+  // Greedy: selected area first, then busier areas; hide any label that overlaps one already kept.
+  const kept=[]; const hit=r=>kept.some(k=>r.left<k.right&&r.right>k.left&&r.top<k.bottom&&r.bottom>k.top);
+  const labs=[...svg.querySelectorAll('.area')].map(g=>({t:g.querySelector('.alabel'),c:g.querySelector('.blob'),sel:g.classList.contains('sel'),n:+(g.dataset.n||0)}));
+  labs.forEach(l=>kept.push(l.c.getBoundingClientRect()));
+  labs.sort((a,b)=>(b.sel-a.sel)||(b.n-a.n)).forEach(l=>{l.t.classList.remove('hid'); const r=l.t.getBoundingClientRect(); if(!l.sel&&hit(r)) l.t.classList.add('hid'); else kept.push(r);});
+  Object.values(stLabels).forEach(t=>{t.classList.remove('hid'); const vis=getComputedStyle(t).opacity!=='0'||t.classList.contains('show')||svg.classList.contains('zoomed'); if(!vis) return; const r=t.getBoundingClientRect(); if(hit(r)&&!t.classList.contains('show')) t.classList.add('hid'); else kept.push(r);});
+}
+function applyScale(){const r=svg.getBoundingClientRect(); if(!r.width) return; F=Math.max(vb[2]/r.width, vb[3]/r.height);
+  svg.querySelectorAll('.sc').forEach(g=>g.setAttribute('transform',`scale(${F})`)); tlines.forEach(p=>p.setAttribute('stroke-width',2.2*F));
+  svg.classList.toggle('zoomed', F<1.15);}
+const gBase=el('g',{},svg), gLines=el('g',{},svg), gAreas=el('g',{},svg), gSt=el('g',{},svg), gLab=el('g',{},svg);
+(L.landmarks||[]).forEach(m=>{
+  const [x,y]=px(m.lat,m.lng);
+  if(m.kind==='park'){const w=m.w*KX,hh=m.h*KY; el('rect',{x:x-w/2,y:y-hh/2,width:w,height:hh,rx:4,class:'park'},gBase); scaled(gBase,x,y+hh/2,s=>{el('text',{x:0,y:11,'text-anchor':'middle',class:'lmk'},s).textContent=m.name;});}
+});
+const rpts=L.river.map(([a,b])=>px(a,b));
+const rd='M'+rpts.map(p=>p.map(n=>n.toFixed(1)).join(',')).join(' L');
+el('path',{d:rd,class:'river','stroke-width':L.riverWidth||11},gBase);
+(L.water||[]).forEach(w=>{const pts=w.pts.map(([a,b])=>px(a,b)); // extra water: moats, canals
+  el('path',{d:'M'+pts.map(p=>p.map(n=>n.toFixed(1)).join(',')).join(' L')+(w.closed?' Z':''),class:'river','stroke-width':w.width||5},gBase);});
+(L.landmarks||[]).forEach(m=>{
+  const [x,y]=px(m.lat,m.lng);
+  if(m.kind==='label') scaled(gBase,x,y,s=>{el('text',{x:0,y:0,'text-anchor':'middle',class:'lmk'},s).textContent=m.name;});
+  if(m.kind==='river-label') scaled(gBase,x,y,s=>{el('text',{x:0,y:0,class:'rlabel','text-anchor':'middle',transform:`rotate(${m.rot??-62})`},s).textContent=m.name.toUpperCase();});
+});
+for(const k in L.lines){
+  const ln=L.lines[k]; const pts=ln.path.filter(s=>ST[s]).map(s=>px(ST[s].lat,ST[s].lng));
+  if(pts.length<2) continue;
+  if(ln.continues_east){const last=pts[pts.length-1]; pts.push([W+40,last[1]+12]);}
+  tlines.push(el('path',{d:'M'+pts.map(p=>p.join(',')).join(' L'),class:'tline',stroke:ln.color},gLines));
+}
+if(L.lines.arl){const s=ST[L.lines.arl.path.at(-1)];const [x,y]=px(s.lat,s.lng);
+  scaled(gLines,W-6,y,g=>{el('text',{x:0,y:-4,'text-anchor':'end',class:'lmk'},g).textContent='Airport Rail Link → BKK';});}
+const stLabels={};
+for(const id in ST){
+  const s=ST[id]; const [x,y]=px(s.lat,s.lng); const key=keyStations.has(id)||!!s.label; const c=LC[s.line]||'#888';
+  if(s.line==='boat' && !key) continue;
+  scaled(gSt,x,y,g=>{ if(s.line==='boat') el('rect',{x:-3.2,y:-3.2,width:6.4,height:6.4,transform:'rotate(45)',fill:c,class:'stn key boat'},g);
+    else el('circle',{cx:0,cy:0,r:key?4:2.4,fill:c,class:'stn'+(key?' key':'')},g); });
+  if(key) scaled(gLab,x,y,g=>{const t=el('text',{x:6,y:3,class:'slabel key'},g); t.textContent=s.name; stLabels[id]=t;});
+}
+const areaEls={};
+function areaR(n){return 9+Math.sqrt(n)*3.3}
+function drawAreas(){
+  gAreas.innerHTML='';
+  Object.entries(A).filter(([c,a])=>!a.offmap&&a.lat).forEach(([c,a])=>{
+    const n=countIn(c); const [X,Y]=px(a.lat,a.lng); const r=areaR(n), x=0, y=0;
+    const g0=el('g',{class:'area'+(n?'':' zero')+(sel===c?' sel':'')+(sel&&sel!==c?' dim':''),tabindex:0,role:'button','aria-label':`${a.label}, ${n} items`,transform:`translate(${X} ${Y})`,'data-n':n},gAreas);
+    const g=el('g',{class:'sc',transform:`scale(${F})`},g0);
+    el('circle',{cx:x,cy:y,r:Math.max(r,18),fill:'transparent'},g);
+    el('circle',{cx:x,cy:y,r,class:'blob'},g);
+    const lab=a.lab||'s', off=r+5;
+    const pos={n:[x,y-off-4,'middle'],s:[x,y+off+12,'middle'],e:[x+off+2,y+4,'start'],w:[x-off-2,y+4,'end']}[lab];
+    const t=el('text',{x:pos[0],y:pos[1],'text-anchor':pos[2],class:'alabel'},g); t.textContent=a.short||a.label;
+    el('text',{x,y:y+4,'text-anchor':'middle',class:'acount'},g).textContent=n||'';
+    g0.dataset.c=c;
+    if(fine) g0.addEventListener('mouseenter',()=>{ if(!pinned && !gesture && sel!==c) select(c,false); });
+    g0.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();pinned=true;select(c,true);}});
+    areaEls[c]=g0;
+  });
+}
+let pinned=false;
+
+// ---- view: viewBox always matches the element's aspect, so dragging and pinching track the finger
+function rectOf(){return svg.getBoundingClientRect()}
+function fit(v){const r=rectOf(); const ar=(r.height||1)/(r.width||1); const cx=v[0]+v[2]/2, cy=v[1]+v[3]/2;
+  let w=v[2]; const maxW=Math.max(W,H/ar)*1.4; w=Math.min(Math.max(w,120),maxW); const hh=w*ar;
+  const ccx=Math.min(Math.max(cx,-60),W+60), ccy=Math.min(Math.max(cy,-60),H+60);
+  return [ccx-w/2, ccy-hh/2, w, hh];}
+function setVB(v){vb=fit(v); svg.setAttribute('viewBox',vb.join(' ')); applyScale();}
+function homeView(){const r=rectOf(); const ar=(r.height||1)/(r.width||1);
+  if(mob()){ // central core, sitting in the part of the screen above the sheet
+    const [cx,cy]=px(C.mobile_center[0],C.mobile_center[1]), w=C.mobile_width, peek=peekPx(); return fit([cx-w/2, cy-(r.height-peek)/2*(w/r.width), w, w*ar]);}
+  const w=Math.max(W,H/ar)*1.02; return fit([W/2-w/2, H/2-w*ar/2, w, w*ar]);}
+const peekProbe=document.createElement('div'); peekProbe.style.cssText='position:fixed;visibility:hidden;pointer-events:none;height:var(--peek,66px);width:1px;top:0;left:0';
+document.body.appendChild(peekProbe);
+const peekPx=()=>peekProbe.offsetHeight||66;  // the peek height itself, never the sheet's current (possibly dragged) height
+function sheetPx(state){ if(!mob()) return 0; const vh=innerHeight; return state==='full'?vh-56: state==='half'?vh*0.5: peekPx(); }
+
+// ---- pan / pinch / wheel
+const ptrs=new Map(); let gesture=null, moved=false, downArea=null, endTimer=null;
+const unitAt=(sx,sy,v)=>{const r=rectOf(); return [v[0]+(sx-r.left)*v[2]/r.width, v[1]+(sy-r.top)*v[3]/r.height];};
+function startGesture(){
+  const pts=[...ptrs.values()]; const r=rectOf();
+  if(pts.length===1){gesture={kind:'pan',x:pts[0].x,y:pts[0].y,vb:vb.slice()};}
+  else if(pts.length>=2){const [a,b]=pts; const mx=(a.x+b.x)/2, my=(a.y+b.y)/2;
+    gesture={kind:'pinch',d:Math.hypot(a.x-b.x,a.y-b.y)||1,vb:vb.slice(),anchor:unitAt(mx,my,vb)};}
+}
+svg.addEventListener('pointerdown',e=>{
+  if(e.pointerType==='mouse'&&e.button!==0) return;
+  vbTarget=null; ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  try{svg.setPointerCapture(e.pointerId);}catch(_){}
+  if(ptrs.size===1){moved=false; downArea=e.target.closest&&e.target.closest('.area');}
+  else moved=true;
+  startGesture();
+});
+svg.addEventListener('pointermove',e=>{
+  if(!ptrs.has(e.pointerId)||!gesture) return;
+  ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY}); const r=rectOf(); const pts=[...ptrs.values()];
+  if(gesture.kind==='pan'){const dx=pts[0].x-gesture.x, dy=pts[0].y-gesture.y;
+    if(!moved && Math.hypot(dx,dy)<6) return; moved=true; svg.classList.add('panning');
+    const k=gesture.vb[2]/r.width; setVB([gesture.vb[0]-dx*k, gesture.vb[1]-dy*k, gesture.vb[2], gesture.vb[3]]);}
+  else if(pts.length>=2){const [a,b]=pts; const d=Math.hypot(a.x-b.x,a.y-b.y)||1; const mx=(a.x+b.x)/2, my=(a.y+b.y)/2;
+    const w=gesture.vb[2]*gesture.d/d, ar=r.height/r.width;
+    setVB([gesture.anchor[0]-(mx-r.left)*w/r.width, gesture.anchor[1]-(my-r.top)*w*ar/r.height, w, w*ar]);}
+});
+function endPtr(e){
+  if(!ptrs.has(e.pointerId)) return; ptrs.delete(e.pointerId);
+  if(ptrs.size){startGesture(); return;}
+  svg.classList.remove('panning'); gesture=null;
+  if(!moved && e.type==='pointerup'){
+    if(downArea){pinned=true; select(downArea.dataset.c,true);}
+    else if(sel){pinned=false; select(null,false);}
+  }
+  clearTimeout(endTimer); endTimer=setTimeout(declutter,60);
+}
+svg.addEventListener('pointerup',endPtr); svg.addEventListener('pointercancel',endPtr);
+svg.addEventListener('wheel',e=>{e.preventDefault(); vbTarget=null; const r=rectOf();
+  const f=Math.exp((e.ctrlKey?e.deltaY*3:e.deltaY)*0.0015), w=vb[2]*f, ar=r.height/r.width, [ux,uy]=unitAt(e.clientX,e.clientY,vb);
+  setVB([ux-(e.clientX-r.left)*w/r.width, uy-(e.clientY-r.top)*w*ar/r.height, w, w*ar]);
+  clearTimeout(endTimer); endTimer=setTimeout(declutter,120);},{passive:false});
+function zoomBy(f){const r=rectOf(); const cx=vb[0]+vb[2]/2, cy=vb[1]+vb[3]/2, w=vb[2]*f; animateTo(fit([cx-w/2, cy-w*r.height/r.width/2, w, w*r.height/r.width]));}
+document.getElementById('zin').addEventListener('click',()=>zoomBy(0.6));
+document.getElementById('zout').addEventListener('click',()=>zoomBy(1/0.6));
+
+// legend
+document.getElementById('legend').innerHTML=Object.values(L.lines).map(l=>`<span><i style="background:${l.color}"></i>${h(l.name)}</span>`).join('')
+  +Object.values(L.stationKinds||{}).map(k=>`<span><i style="background:${k.color};width:7px;height:7px;border-radius:50%"></i>${h(k.name)}</span>`).join('')
+  +(Object.values(ST).some(s=>s.line==='boat')?`<span><i style="background:${LC.boat};width:7px;height:7px;transform:rotate(45deg)"></i>Pier</span>`:'');
+
+// ---- viewBox animation
+function animateTo(t){
+  vbTarget=t; const start=vb.slice(), t0=performance.now(), dur=matchMedia('(prefers-reduced-motion:reduce)').matches?0:380;
+  function step(now){const k=dur?Math.min(1,(now-t0)/dur):1, e=1-Math.pow(1-k,3);
+    if(vbTarget!==t) return; vb=start.map((v,i)=>v+(t[i]-v)*e); svg.setAttribute('viewBox',vb.join(' ')); applyScale();
+    if(k<1&&vbTarget===t) requestAnimationFrame(step); else declutter();}
+  requestAnimationFrame(step);
+}
+function zoomTo(c){
+  const a=A[c]; if(!a||a.offmap||!a.lat) return;
+  const pts=[[a.lat,a.lng],...(a.stations||[]).filter(s=>ST[s]).map(s=>[ST[s].lat,ST[s].lng])].map(([la,ln])=>px(la,ln));
+  let x0=Math.min(...pts.map(p=>p[0])),x1=Math.max(...pts.map(p=>p[0])),y0=Math.min(...pts.map(p=>p[1])),y1=Math.max(...pts.map(p=>p[1]));
+  const r=rectOf(), ar=r.height/r.width, visH=Math.max(r.height-(mob()?sheetPx('half'):0),120);
+  // fit the area and its stations into the part of the map not covered by the sheet
+  let w=Math.max(x1-x0+170, (y1-y0+140)*r.width/visH, mob()?300:380);
+  const cx=(x0+x1)/2, cy=(y0+y1)/2;
+  animateTo(fit([cx-w/2, cy-(visH/2)*(w/r.width), w, w*ar]));
+}
+document.getElementById('reset').addEventListener('click',()=>{pinned=false;select(null,false); animateTo(homeView());});
+
+// ---- selection
+function select(c, zoom){
+  sel=c; drawAreas(); renderOffmap();
+  Object.entries(stLabels).forEach(([id,t])=>t.classList.toggle('show', !!(c&&(A[c].stations||[]).includes(id))));
+  if(mob()){ if(c && zoom && panelEl.dataset.state==='peek') setSheet('half'); if(!c) setSheet('peek'); }
+  if(zoom && c) zoomTo(c); else declutter();
+  try{ history.replaceState(null,'',c?('#'+c):location.pathname+location.search); }catch(e){}
+  renderPanel();
+  if(c && zoom) panelEl.scrollTop=0;
+}
+
+// ---- off-map chips
+function renderOffmap(){
+  const box=document.getElementById('offmap');
+  const offs=Object.entries(A).filter(([c,a])=>a.offmap||!a.lat);
+  box.innerHTML=offs.map(([c,a])=>{const n=countIn(c); if(!n&&!a.new) return '';
+    return `<button type="button" class="chip${sel===c?' on':''}${a.new?' new':''}" data-a="${h(c)}">${h(a.new?('New: '+c):a.label)}<b>${n}</b></button>`;}).join('');
+  box.querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{pinned=true;select(b.dataset.a,true);}));
+}
+
+// ---- panel
+const CATS=[...new Set(DATA.places.map(p=>p.cat))].sort();
+const PRI={must:0,want:1,'':2,maybe:3};
+const STAT={planned:0,check:1,idea:2,skipped:3};
+function itemHTML(p, withArea){
+  const tags=[p.pri?`<span class="tag ${h(p.pri)}">${h(p.pri)}</span>`:'', (p.status&&p.status!=='idea')?`<span class="tag ${h(p.status)}">${h(p.status)}</span>`:''].join('');
+  const ar=withArea&&A[p.area]?` · <button type="button" class="arealink" data-a="${h(p.area)}">${h(A[p.area].short||A[p.area].label)}</button>`:'';
+  return `<div class="item${p.status==='skipped'?' skipped':''}">
+    <div class="nm">${h(p.name)}${p.th?`<span class="th">${h(p.th)}</span>`:''}</div>
+    ${p.url?`<a class="go" href="${h(p.url)}" target="_blank" rel="noopener">Maps ↗</a>`:''}
+    <div class="meta"><span>${h(p.cat)}</span>${tags}${ar}</div>
+    ${p.desc?`<div class="desc" title="Tap to expand">${h(p.desc)}</div>`:''}
+    ${p.addr?`<div class="addr">${h(p.addr)}</div>`:''}
+  </div>`;
+}
+function todoHTML(t){
+  const d=t.due?new Date(t.due+'T00:00:00').toLocaleDateString('en-AU',{weekday:'short',day:'numeric',month:'short'}):'';
+  return `<div class="item"><div class="nm">${h(t.task)}</div>
+    <div class="meta">${d?`<span>${h(d)}</span>`:''}<span class="tag ${h(t.status)}">${h(t.status)}</span>${t.pri?`<span class="tag ${h(t.pri)}">${h(t.pri)}</span>`:''}</div>
+    ${t.loc?`<div class="addr">${h(t.loc)}</div>`:''}
+    ${t.notes?`<div class="desc" title="Tap to expand">${h(t.notes)}</div>`:''}</div>`;
+}
+function sortPlaces(a,b){return (PRI[a.pri]??2)-(PRI[b.pri]??2)||(STAT[a.status]??2)-(STAT[b.status]??2)||a.name.localeCompare(b.name)}
+function tools(){
+  return `<div class="tools">
+    <input class="search" id="q" type="search" placeholder="${h(C.search_hint||'Search places')}" value="${h(q)}" autocomplete="off">
+    <div class="cats" id="cats"><button type="button" class="chip${cat?'':' on'}" data-c="">All</button>${CATS.map(c=>`<button type="button" class="chip${cat===c?' on':''}" data-c="${h(c)}">${h(c)}</button>`).join('')}</div>
+    ${DATA.public?'':`<label class="toggle" for="sk"><input type="checkbox" id="sk" ${showSkipped?'checked':''}> Show skipped places and done to-dos</label>`}
+  </div>`;
+}
+function renderPanel(){
+  const P=document.getElementById('panelbody'); let html=tools(); sheetTitle(); panelEl.classList.toggle('hassel',!!sel);
+  if(sel){
+    const a=A[sel]; const ps=placesIn(sel).sort(sortPlaces), ts=todosIn(sel);
+    html+=`<button type="button" class="back" id="back">← All areas</button><div class="ahead"><h2>${h(a.label)}</h2>${a.blurb?`<p>${h(a.blurb)}</p>`:''}`;
+    const sts=(a.stations||[]).filter(s=>ST[s]);
+    if(sts.length) html+=`<div class="stations">${sts.map(s=>`<span class="st"><i style="background:${LC[ST[s].line]}"></i>${h(ST[s].name)}</span>`).join('')}</div>`;
+    html+='</div>';
+    if(ts.length) html+=`<h3><span>To-dos here</span><span>${ts.length}</span></h3><div class="list">${ts.map(todoHTML).join('')}</div>`;
+    if(ps.length){
+      const byCat={}; ps.forEach(p=>(byCat[p.cat]=byCat[p.cat]||[]).push(p));
+      Object.keys(byCat).sort((x,y)=>byCat[y].length-byCat[x].length||x.localeCompare(y)).forEach(c=>{
+        html+=`<h3><span>${h(c)}</span><span>${byCat[c].length}</span></h3><div class="list">${byCat[c].map(p=>itemHTML(p,false)).join('')}</div>`;});
+    }
+    if(!ps.length&&!ts.length) html+=`<p class="empty">Nothing here with the current filter.</p>`;
+  } else if(q||cat){
+    const ps=DATA.places.filter(placeOK).sort(sortPlaces), ts=DATA.todos.filter(todoOK);
+    html+=`<h3><span>${q?'Matches':'All '+h(cat)}</span><span>${ps.length+ts.length}</span></h3>`;
+    html+=`<div class="list">${ts.map(todoHTML).join('')}${ps.map(p=>itemHTML(p,true)).join('')}</div>`;
+    if(!ps.length&&!ts.length) html+=`<p class="empty">No matches. Try a shorter word.</p>`;
+  } else {
+    const rows=Object.entries(A).map(([c,a])=>[c,a,countIn(c)]).filter(r=>r[2]).sort((x,y)=>y[2]-x[2]);
+    html+=`<h3><span>Areas</span><span>tap one, or tap the map</span></h3><div class="list">${rows.map(([c,a,n])=>`<button type="button" class="arow" data-a="${h(c)}"><b>${h(a.label)}</b><span class="n">${n}</span><span class="s">${h(a.blurb||'')}</span></button>`).join('')}</div>`;
+  }
+  html+=`<footer>Updated ${h(DATA.built.slice(0,10))}${DATA.commit?` from reference-data @ ${h(DATA.commit)}`:''} · ${DATA.places.length} places${DATA.todos.length?`, ${DATA.todos.length} to-dos`:''} · Map is schematic; positions approximate.</footer>`;
+  P.innerHTML=html;
+  const qi=document.getElementById('q');
+  qi.addEventListener('input',()=>{q=qi.value.trim().toLowerCase(); const pos=qi.selectionStart; drawAreas(); renderOffmap(); renderPanel(); declutter(); const n=document.getElementById('q'); n.focus(); try{n.setSelectionRange(pos,pos);}catch(e){}});
+  qi.addEventListener('focus',()=>{ if(mob()) setSheet('full'); });
+  P.querySelectorAll('#cats .chip').forEach(b=>b.addEventListener('click',()=>{cat=b.dataset.c; drawAreas(); renderOffmap(); renderPanel();}));
+  const skEl=document.getElementById('sk'); if(skEl) skEl.addEventListener('change',e=>{showSkipped=e.target.checked; drawAreas(); renderOffmap(); renderPanel(); declutter();});
+  P.querySelectorAll('.arow,.arealink').forEach(b=>b.addEventListener('click',()=>{pinned=true;select(b.dataset.a,true);}));
+  const bk=document.getElementById('back'); if(bk) bk.addEventListener('click',()=>{pinned=false;select(null,false); if(mob()) setSheet('half');});
+  P.querySelectorAll('.desc').forEach(d=>d.addEventListener('click',()=>d.classList.toggle('open')));
+}
+
+// ---- boot
+const ons=DATA.places.filter(p=>A[p.area]&&!A[p.area].offmap).length;
+document.getElementById('sub').textContent=`${DATA.places.length} places${DATA.todos.length?` · ${DATA.todos.length} to-dos`:''} · ${ons} on the map`;
+// ---- bottom sheet (phone)
+function setSheet(st){panelEl.dataset.state=st; panelEl.style.height=''; if(st==='peek') panelEl.scrollTop=0;}
+function sheetTitle(){
+  const t=document.getElementById('sheettitle'), s=document.getElementById('sheetsub');
+  if(sel){t.textContent=A[sel].label; const n=countIn(sel); s.textContent=`${n} ${n===1?'item':'items'}`;}
+  else {t.textContent=q||cat?'Search results':'Areas & search'; s.textContent=`${DATA.places.length} places`;}
+}
+(function(){const hd=document.getElementById('sheethead'); let y0=null,h0=0,dragged=false;
+  hd.addEventListener('pointerdown',e=>{y0=e.clientY;h0=panelEl.offsetHeight;dragged=false;try{hd.setPointerCapture(e.pointerId);}catch(_){}});
+  hd.addEventListener('pointermove',e=>{if(y0===null) return; const dy=y0-e.clientY; if(!dragged&&Math.abs(dy)<6) return; dragged=true;
+    panelEl.classList.add('dragging'); panelEl.style.height=Math.min(Math.max(h0+dy,60),innerHeight-56)+'px';});
+  const up=e=>{if(y0===null) return; y0=null; panelEl.classList.remove('dragging');
+    if(!dragged){const n={peek:'half',half:'full',full:'peek'}[panelEl.dataset.state]||'half'; setSheet(n); return;}
+    // Snap in the direction of the drag: past ~40px up goes to the next taller stop at or above the finger, down likewise.
+    const hgt=panelEl.offsetHeight, opts=['peek','half','full'].map(k=>[k,sheetPx(k)]), d=hgt-h0;
+    let cur;
+    if(d>40) cur=opts.filter(o=>o[1]>h0+1).reduce((b,o)=>(!b||Math.abs(o[1]-hgt)<Math.abs(b[1]-hgt))?o:b,null)||opts[2];
+    else if(d<-40) cur=opts.filter(o=>o[1]<h0-1).reduce((b,o)=>(!b||Math.abs(o[1]-hgt)<Math.abs(b[1]-hgt))?o:b,null)||opts[0];
+    else cur=opts.find(o=>o[0]===panelEl.dataset.state)||opts[0];
+    setSheet(cur[0]);};
+  hd.addEventListener('pointerup',up); hd.addEventListener('pointercancel',up);
+  hd.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault(); setSheet(panelEl.dataset.state==='peek'?'half':'peek');}});
+})();
+
+drawAreas(); renderOffmap(); renderPanel(); setVB(homeView()); declutter();
+if(document.fonts) document.fonts.ready.then(declutter);
+function fromHash(){const c=decodeURIComponent(location.hash.slice(1)); if(c&&A[c]){pinned=true; select(c,true);} }
+addEventListener('hashchange',fromHash); fromHash();
+let rzT; addEventListener('resize',()=>{ clearTimeout(rzT); rzT=setTimeout(()=>{ setVB(vb); declutter(); },80); });
+})();
+</script>
+</body>
+</html>
